@@ -19,6 +19,7 @@ import { env } from "@/env"
 
 const up = new Upstream({
     apiKey: env.UPSTREAM_API_KEY,
+    host: "https://upstream.linus.id.au",
 })
 
 export class Up {
