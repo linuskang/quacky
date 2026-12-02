@@ -218,10 +218,12 @@ export const auth = betterAuth({
                                 "Signups are currently disabled. Contact an admin.",
                         })
                     }
-                    let username = (user as Record<string, unknown>).username as string | undefined
+                    let username = (user as Record<string, unknown>)
+                        .username as string | undefined
 
                     if (!username) {
-                        username = (user as Record<string, unknown>).email as string | undefined
+                        username = (user as Record<string, unknown>).email as
+                            string | undefined
 
                         if (username) {
                             username = username
@@ -253,7 +255,7 @@ export const auth = betterAuth({
                                 ...user,
                                 username,
                                 ...(!user.image && {
-                                    image: `https://avatar.linus.my/10.x/micah/svg?seed=${encodeURIComponent(user.name)}`,
+                                    image: `https://api.dicebear.com/10.x/micah/svg?seed=${encodeURIComponent(user.name)}`,
                                 }),
                             },
                         }
@@ -263,7 +265,7 @@ export const auth = betterAuth({
                         return {
                             data: {
                                 ...user,
-                                image: `https://avatar.linus.my/10.x/micah/svg?seed=${encodeURIComponent(user.name)}`,
+                                image: `https://api.dicebear.com/10.x/micah/svg?seed=${encodeURIComponent(user.name)}`,
                             },
                         }
                     }
@@ -280,10 +282,10 @@ export const auth = betterAuth({
                         category: "user.signup",
                         icon: "🎉",
                         data: user,
-                    }).catch(() => { })
+                    }).catch(() => {})
                     Admin.postAsUser({
                         userId: "welcomer",
-                        postContent: `Everyone, welcome @${user.username}!\n\nThey have just joined Quacky!`
+                        postContent: `Everyone, welcome @${user.username}!\n\nThey have just joined Quacky!`,
                     }).catch((err) => {
                         console.error("Failed to post welcome message:", err)
                     })
@@ -362,6 +364,6 @@ export const auth = betterAuth({
             clientId: env.MICROSOFT_CLIENT_ID,
             clientSecret: env.MICROSOFT_CLIENT_SECRET,
             disableSignUp: false,
-        }
+        },
     },
 })
