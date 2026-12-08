@@ -1,6 +1,7 @@
 allowBuilds:
   '@prisma/engines': true
   prisma: true
+  protobufjs: false
   unrs-resolver: true
 overrides:
   effect@<=3.22.0: ^3.22.1

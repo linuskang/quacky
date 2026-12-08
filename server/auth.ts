@@ -30,6 +30,7 @@ import { Up } from "@/server/upstream"
 import { canSignup, allowProfileChange } from "@/lib/var"
 import { Admin } from "@/server/administration"
 import { apiKey } from "@better-auth/api-key"
+import { logger } from "@/server/logger"
 
 const resend = new Resend(env.RESEND_API_KEY)
 
@@ -271,6 +272,18 @@ export const auth = betterAuth({
                     }
                 },
                 after: async (user) => {
+                    logger.info(
+                        {
+                            eventType: "user_action",
+                            action: "auth.signup",
+                            feature: "auth",
+                            userId: user.id,
+                            username: user.username,
+                            name: user.name,
+                            outcome: "success",
+                        },
+                        `User @${user.username} signed up`
+                    )
                     NotificationService.send(
                         user.id,
                         "quacky",
@@ -344,6 +357,38 @@ export const auth = betterAuth({
                             }
                         }
                     }
+                },
+                after: async (user) => {
+                    logger.info(
+                        {
+                            eventType: "user_action",
+                            action: "auth.profile_update",
+                            feature: "auth",
+                            userId: user.id,
+                            username: user.username,
+                            outcome: "success",
+                        },
+                        `User @${user.username} updated profile`
+                    )
+                },
+            },
+        },
+        session: {
+            create: {
+                after: async (session) => {
+                    logger.info(
+                        {
+                            eventType: "user_action",
+                            action: "auth.signin",
+                            feature: "auth",
+                            userId: session.userId,
+                            sessionId: session.id,
+                            ipAddress: session.ipAddress ?? undefined,
+                            userAgent: session.userAgent ?? undefined,
+                            outcome: "success",
+                        },
+                        `User ${session.userId} signed in`
+                    )
                 },
             },
         },

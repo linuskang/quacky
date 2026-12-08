@@ -14,47 +14,124 @@
 // Linus Kang, 2026
 // Work is licensed under the CC BY-NC 4.0 license.
 
+import "server-only"
+
+import { context } from "@opentelemetry/api"
+import {
+    logs,
+    SeverityNumber,
+    type AnyValue,
+    type LogAttributes,
+} from "@opentelemetry/api-logs"
 import { pino, type Logger } from "pino"
 
-import { env } from "@/env"
+const SERVICE_NAME = "quacky"
 
-const BATCH_SIZE = 25
-const FLUSH_INTERVAL_MS = 2_000
-
-const SEQ_LEVELS: Record<number, string> = {
-    10: "Verbose",
-    20: "Debug",
-    30: "Information",
-    40: "Warning",
-    50: "Error",
-    60: "Fatal",
+const OTEL_SEVERITY: Record<
+    number,
+    { severityNumber: SeverityNumber; severityText: string }
+> = {
+    10: { severityNumber: SeverityNumber.TRACE, severityText: "TRACE" },
+    20: { severityNumber: SeverityNumber.DEBUG, severityText: "DEBUG" },
+    30: { severityNumber: SeverityNumber.INFO, severityText: "INFO" },
+    40: { severityNumber: SeverityNumber.WARN, severityText: "WARN" },
+    50: { severityNumber: SeverityNumber.ERROR, severityText: "ERROR" },
+    60: { severityNumber: SeverityNumber.FATAL, severityText: "FATAL" },
 }
 
 interface PinoLine {
     level?: number
     time?: number
     msg?: string
+    err?: {
+        type?: string
+        message?: string
+        stack?: string
+    }
     [key: string]: unknown
 }
 
-// Maps pino's NDJSON output to Seq's CLEF format.
-// https://docs.datalust.co/docs/posts/raw-logs
-function toClef(line: string): string {
-    try {
-        const { level, time, msg, ...props } = JSON.parse(line) as PinoLine
-        const err = props.err as { stack?: string } | undefined
+interface TelemetryRuntime {
+    flush: () => Promise<void>
+}
 
-        return JSON.stringify({
-            "@t": new Date(time ?? Date.now()).toISOString(),
-            "@mt": msg ?? "log entry",
-            "@l": SEQ_LEVELS[level ?? 30] ?? "Information",
-            ...(err?.stack ? { "@x": err.stack } : {}),
-            ...props,
+function toAnyValue(value: unknown): AnyValue | undefined {
+    if (
+        value === null ||
+        typeof value === "string" ||
+        typeof value === "number" ||
+        typeof value === "boolean"
+    ) {
+        return value
+    }
+
+    if (Array.isArray(value)) {
+        return value.map((item) => toAnyValue(item) ?? null)
+    }
+
+    if (typeof value === "object") {
+        const record: Record<string, AnyValue> = {}
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+            const converted = toAnyValue(v)
+            if (converted !== undefined) {
+                record[k] = converted
+            }
+        }
+        return record
+    }
+
+    return String(value)
+}
+
+function emitOtelLog(line: string): void {
+    const otelLogger = logs.getLogger(SERVICE_NAME)
+
+    try {
+        const { level, time, msg, err, ...props } = JSON.parse(line) as PinoLine
+        const severity = OTEL_SEVERITY[level ?? 30] ?? {
+            severityNumber: SeverityNumber.INFO,
+            severityText: "INFO",
+        }
+
+        const attributes: LogAttributes = {
+            service: SERVICE_NAME,
+            app: SERVICE_NAME,
+            category: SERVICE_NAME,
+        }
+
+        for (const [key, value] of Object.entries(props)) {
+            const converted = toAnyValue(value)
+            if (converted !== undefined) {
+                attributes[key] = converted
+            }
+        }
+
+        if (err) {
+            if (err.type) attributes["exception.type"] = err.type
+            if (err.message) attributes["exception.message"] = err.message
+            if (err.stack) attributes["exception.stacktrace"] = err.stack
+        }
+
+        otelLogger.emit({
+            timestamp: time ?? Date.now(),
+            severityNumber: severity.severityNumber,
+            severityText: severity.severityText,
+            body: msg ?? "log entry",
+            attributes,
+            context: context.active(),
         })
     } catch {
-        return JSON.stringify({
-            "@t": new Date().toISOString(),
-            "@mt": line,
+        otelLogger.emit({
+            timestamp: Date.now(),
+            severityNumber: SeverityNumber.INFO,
+            severityText: "INFO",
+            body: line,
+            attributes: {
+                service: SERVICE_NAME,
+                app: SERVICE_NAME,
+                category: SERVICE_NAME,
+            },
+            context: context.active(),
         })
     }
 }
@@ -65,74 +142,39 @@ interface LoggerInstance {
 }
 
 function createLogger(): LoggerInstance {
-    const url = env.SEQ_INGEST_URL
-    const apiKey = env.SEQ_API_KEY
+    const echoToStdout = process.env.NODE_ENV !== "production"
 
-    // SEQ vars can be undefined when env validation is skipped (e.g. CI)
-    if (!url || !apiKey) {
-        return {
-            logger: pino({ base: { service: "quacky" } }),
-            flush: () => Promise.resolve(),
+    const logger = pino(
+        {
+            base: {
+                service: SERVICE_NAME,
+                app: SERVICE_NAME,
+                category: SERVICE_NAME,
+            },
+        },
+        {
+            write(line: string) {
+                emitOtelLog(line)
+                if (echoToStdout) {
+                    process.stdout.write(line)
+                }
+            },
+        }
+    )
+
+    const flush = async (): Promise<void> => {
+        const runtime = (
+            globalThis as unknown as { quackyTelemetry?: TelemetryRuntime }
+        ).quackyTelemetry
+        if (runtime) {
+            await runtime.flush()
         }
     }
 
-    const endpoint = url.endsWith("/api/events/raw")
-        ? url
-        : `${url.replace(/\/+$/, "")}/api/events/raw`
-
-    let buffer: string[] = []
-    let inflight: Promise<void> | null = null
-
-    async function flush(): Promise<void> {
-        if (buffer.length === 0) return
-        if (inflight) return inflight
-
-        const batch = buffer.join("\n")
-        buffer = []
-
-        inflight = fetch(endpoint, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/vnd.serilog.clef",
-                "X-Seq-ApiKey": apiKey,
-            },
-            body: batch,
-        })
-            .then(async (res) => {
-                if (!res.ok) {
-                    console.error(
-                        `[logger] seq ingestion failed with ${res.status}: ${await res.text()}`
-                    )
-                }
-            })
-            .catch((error) => {
-                console.error("[logger] failed to ship logs to seq:", error)
-            })
-            .finally(() => {
-                inflight = null
-            })
-
-        return inflight
-    }
-
-    const timer = setInterval(() => void flush(), FLUSH_INTERVAL_MS)
-    timer.unref()
-
-    return {
-        logger: pino(
-            { base: { service: "quacky" } },
-            {
-                write(line: string) {
-                    buffer.push(toClef(line))
-                    if (buffer.length >= BATCH_SIZE) void flush()
-                },
-            }
-        ),
-        flush,
-    }
+    return { logger, flush }
 }
 
-// Guard against duplicate instances (and stacked flush intervals) during dev HMR
+// Guard against duplicate instances during dev HMR
 const globalForLogger = globalThis as unknown as {
     quackyLogger?: LoggerInstance
 }

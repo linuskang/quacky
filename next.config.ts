@@ -19,7 +19,15 @@ import { withBotId } from 'botid/next/config'
 
 const nextConfig: NextConfig = {
     output: "standalone",
-    serverExternalPackages: ["pino"],
+    serverExternalPackages: [
+        "pino",
+        "@opentelemetry/sdk-node",
+        "@opentelemetry/sdk-logs",
+        "@opentelemetry/sdk-trace-node",
+        "@opentelemetry/resources",
+        "@opentelemetry/exporter-trace-otlp-proto",
+        "@opentelemetry/exporter-logs-otlp-proto",
+    ],
     transpilePackages: ["@uplabs/sdk"],
     images: {
         dangerouslyAllowLocalIP: true,
