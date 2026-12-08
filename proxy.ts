@@ -52,6 +52,7 @@ export default async function proxy(req: NextRequest, event: NextFetchEvent) {
 
 export const config = {
     matcher: [
-        "/api/:path*"
-    ]
+        // Skip multipart upload routes so Next.js proxy does not buffer/truncate FormData bodies
+        "/api/((?!trpc/upload\\.|trpc/shorts\\.create|legacy/upload|legacy/shorts).*)",
+    ],
 }

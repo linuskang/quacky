@@ -19,6 +19,9 @@ import { withBotId } from 'botid/next/config'
 
 const nextConfig: NextConfig = {
     output: "standalone",
+    experimental: {
+        proxyClientMaxBodySize: "100mb",
+    },
     serverExternalPackages: [
         "pino",
         "@opentelemetry/sdk-node",

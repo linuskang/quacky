@@ -14,6 +14,7 @@
 // Linus Kang, 2026
 // Work is licensed under the CC BY-NC 4.0 license.
 
+import type { Context } from "@opentelemetry/api"
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto"
 import {
@@ -22,7 +23,12 @@ import {
 } from "@opentelemetry/resources"
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs"
 import { NodeSDK } from "@opentelemetry/sdk-node"
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-node"
+import {
+    BatchSpanProcessor,
+    type ReadableSpan,
+    type Span,
+    type SpanProcessor,
+} from "@opentelemetry/sdk-trace-node"
 import {
     ATTR_SERVICE_NAME,
     ATTR_SERVICE_VERSION,
@@ -31,6 +37,52 @@ import {
 const DEFAULT_SEQ_INGEST_URL = "https://ingest.linus.id.au"
 const SERVICE_NAME = "quacky"
 const SERVICE_NAMESPACE = "quacky"
+
+// Noisy Next.js internal spans that clutter traces without actionable signal
+const IGNORED_NEXT_SPAN_TYPES = new Set([
+    "NextNodeServer.getLayoutOrPageModule",
+    "NextNodeServer.findPageComponents",
+    "NextNodeServer.startResponse",
+    "NextNodeServer.loadRouteModule",
+    "NextNodeServer.loadComponents",
+    "ResolveMetadata.generateMetadata",
+])
+
+const IGNORED_SPAN_NAME_PATTERN =
+    /^(load route module|resolve segment modules|resolve page components|start response|load components|generateMetadata\b)/i
+
+function shouldDropSpan(span: ReadableSpan): boolean {
+    const nextSpanType = span.attributes["next.span_type"]
+    if (
+        typeof nextSpanType === "string" &&
+        IGNORED_NEXT_SPAN_TYPES.has(nextSpanType)
+    ) {
+        return true
+    }
+
+    return IGNORED_SPAN_NAME_PATTERN.test(span.name)
+}
+
+class FilteringSpanProcessor implements SpanProcessor {
+    constructor(private readonly delegate: SpanProcessor) {}
+
+    onStart(span: Span, parentContext: Context): void {
+        this.delegate.onStart(span, parentContext)
+    }
+
+    onEnd(span: ReadableSpan): void {
+        if (shouldDropSpan(span)) return
+        this.delegate.onEnd(span)
+    }
+
+    forceFlush(): Promise<void> {
+        return this.delegate.forceFlush()
+    }
+
+    shutdown(): Promise<void> {
+        return this.delegate.shutdown()
+    }
+}
 
 export interface TelemetryRuntime {
     sdk: NodeSDK
@@ -90,11 +142,13 @@ function startTelemetry(): TelemetryRuntime | undefined {
         })
     )
 
-    const traceProcessor = new BatchSpanProcessor(
-        new OTLPTraceExporter({
-            url: `${baseUrl}/ingest/otlp/v1/traces`,
-            headers,
-        })
+    const traceProcessor = new FilteringSpanProcessor(
+        new BatchSpanProcessor(
+            new OTLPTraceExporter({
+                url: `${baseUrl}/ingest/otlp/v1/traces`,
+                headers,
+            })
+        )
     )
 
     const logProcessor = new BatchLogRecordProcessor({
