@@ -16,13 +16,12 @@
 
 import "server-only"
 
-import { context } from "@opentelemetry/api"
 import {
+    context,
     logs,
     SeverityNumber,
     type AnyValue,
-    type LogAttributes,
-} from "@opentelemetry/api-logs"
+} from "@opentelemetry/api"
 import { pino, type Logger } from "pino"
 
 const SERVICE_NAME = "quacky"
@@ -93,7 +92,7 @@ function emitOtelLog(line: string): void {
             severityText: "INFO",
         }
 
-        const attributes: LogAttributes = {
+        const attributes: Record<string, AnyValue> = {
             service: SERVICE_NAME,
             app: SERVICE_NAME,
             category: SERVICE_NAME,

@@ -14,8 +14,7 @@
 // Linus Kang, 2026
 // Work is licensed under the CC BY-NC 4.0 license.
 
-import { context } from "@opentelemetry/api"
-import { logs, SeverityNumber } from "@opentelemetry/api-logs"
+import { context, logs, SeverityNumber } from "@opentelemetry/api"
 import { PrismaPg } from "@prisma/adapter-pg"
 
 import { env } from "@/env"
