@@ -44,7 +44,7 @@
         "@trpc/react-query": "^11.18.0",
         "@trpc/server": "^11.18.0",
         "@uplabs/sdk": "^0.3.2",
-        "axios": "^1.21.1",
+        "axios": "^1.22.0",
         "better-auth": "^1.7.7",
         "botid": "^1.5.11",
         "class-variance-authority": "^0.7.1",
