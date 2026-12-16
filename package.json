@@ -74,7 +74,7 @@
         "react-resizable-panels": "^4.22.0",
         "recharts": "^3.11.3",
         "remark-gfm": "^4.0.1",
-        "resend": "^6.39.0",
+        "resend": "^6.43.2",
         "server-only": "^0.0.1",
         "shadcn": "^4.24.1",
         "sonner": "^2.0.8",
